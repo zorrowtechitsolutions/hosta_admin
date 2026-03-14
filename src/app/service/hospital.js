@@ -11,7 +11,7 @@ export const hospetalApi = createApi({
   }),
   endpoints: (builder) => ({
     getAllHospital: builder.query({
-      query: () => "/api/hospital",
+      query: () => "/api/all/hospitals",
     }),
 
 

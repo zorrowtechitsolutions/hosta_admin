@@ -805,6 +805,8 @@ export function HospitalsList() {
     setIsViewDialogOpen(true)
   }
 
+ 
+
   // Render working hours components
   const renderNormalWorkingHours = (hours, onChange, isEdit = false) => (
     <div className="space-y-3">
@@ -1892,7 +1894,7 @@ export function HospitalsList() {
                 {selectedHospital.specialties && selectedHospital.specialties.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
                     {selectedHospital.specialties.map((specialty, index) => (
-                      <Badge key={index} variant="secondary" className="text-sm py-1.5 px-3">
+                      <Badge  onClick={() => navigate(`/doctors?name=${specialty?.name}&hospitalId=${selectedHospital?._id}`)} key={index} variant="secondary" className="text-sm py-1.5 px-3 cursor-pointer">
                         {specialty.name || specialty}
                       </Badge>
                     ))}

@@ -35,6 +35,7 @@
     "recharts": "^2.15.3",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.3.0",
+    "tailwind-scrollbar-hide": "^4.0.0",
     "tailwindcss": "^4.1.7",
     "world-countries": "^5.1.0"
   },

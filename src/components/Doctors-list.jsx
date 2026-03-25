@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Edit, MoreHorizontal, Plus, Search, Stethoscope, Trash } from "lucide-react"
+import { Edit, MoreHorizontal, Plus, Search, Stethoscope, Trash, Building2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -25,10 +25,17 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Badge } from "@/components/ui/badge"
 import { useGetAllDoctorsQuery } from "@/app/service/doctors"
+import { useParams, useNavigate } from "react-router-dom"
+import { useSearchParams } from "react-router-dom";
 
 export function DoctorsList() {
+  const params = useParams()
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams();
   const [searchTerm, setSearchTerm] = useState("")
+  const [hospitalFilter, setHospitalFilter] = useState("all")
   const [specialtyFilter, setSpecialtyFilter] = useState("all")
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
@@ -43,8 +50,15 @@ export function DoctorsList() {
     contact: "",
     experience: "",
   })
+  
+  const propSpecialty = searchParams.get("name");
+  const propHospitalId = searchParams.get("hospitalId");
 
   const { data: apiData, isLoading, isError, refetch } = useGetAllDoctorsQuery()
+
+  // Get hospitalId from props or URL params
+  const hospitalId = propHospitalId || params.hospitalId
+  const specialty = propSpecialty || params.specialty
 
   // Transform API data into doctors list
   useEffect(() => {
@@ -60,9 +74,9 @@ export function DoctorsList() {
               specialty: doctor.specialty || "GENERAL MEDICINE",
               qualification: doctor.qualification || "",
               hospital: hospital.name,
-              hospitalId: hospital.id,
+              hospitalId: hospital._id || hospital.id,
               contact: hospital.phone || "N/A",
-              experience: "", // You might need to add this field to your backend
+              experience: doctor.experience || "",
               status: doctor.bookingOpen ? "Available" : "Not Available",
               consultingHours: doctor.consulting || [],
               department: doctor.department_info || "",
@@ -75,17 +89,31 @@ export function DoctorsList() {
     }
   }, [apiData])
 
-  // Filter doctors based on search term and specialty
+  // Filter doctors based on search term, hospital, and specialty
   const filteredDoctors = allDoctors.filter((doctor) => {
+    // Apply search filter
     const matchesSearch =
+      searchTerm === "" ||
       doctor.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       doctor.hospital.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      doctor.specialty.toLowerCase().includes(searchTerm.toLowerCase())
+      doctor.specialty.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (doctor.qualification && doctor.qualification.toLowerCase().includes(searchTerm.toLowerCase()))
     
+    // Apply hospital filter
+    const matchesHospital = hospitalFilter === "all" || doctor.hospitalId === hospitalFilter
+    
+    // Apply specialty filter
     const matchesSpecialty = specialtyFilter === "all" || 
       doctor.specialty.toLowerCase().includes(specialtyFilter.toLowerCase())
     
-    return matchesSearch && matchesSpecialty
+    // If hospitalId is passed as prop, filter by that hospital
+    const matchesHospitalProp = hospitalId ? doctor.hospitalId === hospitalId : true
+    
+    // If specialty is passed as prop, filter by that specialty
+    const matchesSpecialtyProp = specialty ? 
+      doctor.specialty.toLowerCase().includes(specialty.toLowerCase()) : true
+    
+    return matchesSearch && matchesHospital && matchesSpecialty && matchesHospitalProp && matchesSpecialtyProp
   })
 
   // Calculate pagination
@@ -94,8 +122,22 @@ export function DoctorsList() {
   const currentItems = filteredDoctors.slice(indexOfFirstItem, indexOfLastItem)
   const totalPages = Math.ceil(filteredDoctors.length / itemsPerPage)
 
-  // Get unique specialties for filter dropdown
+  // Get unique values for filters
+  const hospitals = [...new Map(allDoctors.map(doctor => [doctor.hospitalId, doctor.hospital])).entries()]
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  
   const specialties = [...new Set(allDoctors.map(doctor => doctor.specialty))].sort()
+
+  // Clear all filters - Update URL to remove parameters
+  const clearFilters = () => {
+    setHospitalFilter("all")
+    setSpecialtyFilter("all")
+    setSearchTerm("")
+    setCurrentPage(1)
+    // Remove all query parameters and navigate to base doctors page
+    navigate("/doctors", { replace: true })
+  }
 
   const handleAddDoctor = () => {
     const newId = `temp-${Date.now()}`
@@ -138,17 +180,28 @@ export function DoctorsList() {
     setEditingDoctor(null)
   }
 
-  // const handleDeleteDoctor = (id, name) => {
-  //   setAllDoctors(allDoctors.filter((doctor) => doctor.id !== id))
-
-  //   // Note: In a real application, you would make an API call here
-  //   alert(`${name} has been deleted successfully.`)
-  // }
-
-  // const openEditDialog = (doctor) => {
-  //   setEditingDoctor({ ...doctor })
-  //   setIsEditDialogOpen(true)
-  // }
+  // Get the filter display text
+  const getFilterDisplay = () => {
+    const filters = []
+    if (hospitalId) {
+      const hospital = hospitals.find(h => h.id === hospitalId)
+      filters.push(`Hospital: ${hospital?.name || hospitalId}`)
+    }
+    if (specialty) {
+      filters.push(`Specialty: ${specialty}`)
+    }
+    if (hospitalFilter !== "all") {
+      const hospital = hospitals.find(h => h.id === hospitalFilter)
+      filters.push(`Hospital: ${hospital?.name || hospitalFilter}`)
+    }
+    if (specialtyFilter !== "all") {
+      filters.push(`Specialty: ${specialtyFilter}`)
+    }
+    if (searchTerm) {
+      filters.push(`Search: ${searchTerm}`)
+    }
+    return filters
+  }
 
   if (isLoading) {
     return (
@@ -186,301 +239,200 @@ export function DoctorsList() {
     )
   }
 
+  const activeFilters = getFilterDisplay()
+
   return (
     <div className="flex-1 space-y-4 p-4 pt-6 md:p-8">
-      <div className="flex items-center justify-between">
-        <h2 className="text-3xl font-bold tracking-tight">Doctors</h2>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-3xl font-bold tracking-tight">Doctors</h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            Manage all doctors in the system
+          </p>
+        </div>
       </div>
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+        <CardHeader className="flex flex-col space-y-4 pb-4">
           <div>
             <CardTitle className="text-xl font-bold">Doctors List</CardTitle>
-            <CardDescription>Manage all doctors in the system</CardDescription>
+            <CardDescription>
+              Showing {filteredDoctors.length} doctor{filteredDoctors.length !== 1 ? 's' : ''}
+            </CardDescription>
           </div>
-          {/* <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
-            <DialogTrigger asChild>
-              <Button className="flex items-center gap-1">
-                <Plus className="h-4 w-4" /> Add Doctor
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-[425px]">
-              <DialogHeader>
-                <DialogTitle>Add New Doctor</DialogTitle>
-                <DialogDescription>Enter the details of the new doctor here.</DialogDescription>
-              </DialogHeader>
-              <div className="grid gap-4 py-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="name">Doctor Name</Label>
-                  <Input
-                    id="name"
-                    value={newDoctor.name}
-                    onChange={(e) => setNewDoctor({ ...newDoctor, name: e.target.value })}
-                    placeholder="Enter doctor name"
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="specialty">Specialty</Label>
-                  <Select
-                    onValueChange={(value) => setNewDoctor({ ...newDoctor, specialty: value })}
-                    defaultValue={newDoctor.specialty}
-                  >
-                    <SelectTrigger id="specialty">
-                      <SelectValue placeholder="Select specialty" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="GENERAL MEDICINE">GENERAL MEDICINE</SelectItem>
-                      <SelectItem value="ORTHOPEDICS">ORTHOPEDICS</SelectItem>
-                      <SelectItem value="OBSTETRICS & GYNECOLOGY">OBSTETRICS & GYNECOLOGY</SelectItem>
-                      <SelectItem value="ENT">ENT</SelectItem>
-                      <SelectItem value="DERMATOLOGY">DERMATOLOGY</SelectItem>
-                      <SelectItem value="PEDIATRICS">PEDIATRICS</SelectItem>
-                      <SelectItem value="CARDIOLOGY">CARDIOLOGY</SelectItem>
-                      <SelectItem value="NEUROLOGY">NEUROLOGY</SelectItem>
-                      <SelectItem value="PSYCHIATRY">PSYCHIATRY</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="hospital">Hospital</Label>
-                  <Input
-                    id="hospital"
-                    value={newDoctor.hospital}
-                    onChange={(e) => setNewDoctor({ ...newDoctor, hospital: e.target.value })}
-                    placeholder="Enter hospital name"
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="contact">Contact Number</Label>
-                  <Input
-                    id="contact"
-                    value={newDoctor.contact}
-                    onChange={(e) => setNewDoctor({ ...newDoctor, contact: e.target.value })}
-                    placeholder="Enter contact number"
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="experience">Experience</Label>
-                  <Input
-                    id="experience"
-                    value={newDoctor.experience}
-                    onChange={(e) => setNewDoctor({ ...newDoctor, experience: e.target.value })}
-                    placeholder="Enter years of experience"
-                  />
-                </div>
-              </div>
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleAddDoctor}>Add Doctor</Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog> */}
 
-          {/* Edit Doctor Dialog
-          <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-            <DialogContent className="sm:max-w-[425px]">
-              <DialogHeader>
-                <DialogTitle>Edit Doctor</DialogTitle>
-                <DialogDescription>Update the doctor details.</DialogDescription>
-              </DialogHeader>
-              {editingDoctor && (
-                <div className="grid gap-4 py-4">
-                  <div className="grid gap-2">
-                    <Label htmlFor="edit-name">Doctor Name</Label>
-                    <Input
-                      id="edit-name"
-                      value={editingDoctor.name}
-                      onChange={(e) => setEditingDoctor({ ...editingDoctor, name: e.target.value })}
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="edit-specialty">Specialty</Label>
-                    <Select
-                      value={editingDoctor.specialty}
-                      onValueChange={(value) => setEditingDoctor({ ...editingDoctor, specialty: value })}
-                    >
-                      <SelectTrigger id="edit-specialty">
-                        <SelectValue placeholder="Select specialty" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {specialties.map((specialty) => (
-                          <SelectItem key={specialty} value={specialty}>
-                            {specialty}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="edit-hospital">Hospital</Label>
-                    <Input
-                      id="edit-hospital"
-                      value={editingDoctor.hospital}
-                      onChange={(e) => setEditingDoctor({ ...editingDoctor, hospital: e.target.value })}
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="edit-contact">Contact Number</Label>
-                    <Input
-                      id="edit-contact"
-                      value={editingDoctor.contact}
-                      onChange={(e) => setEditingDoctor({ ...editingDoctor, contact: e.target.value })}
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="edit-experience">Experience</Label>
-                    <Input
-                      id="edit-experience"
-                      value={editingDoctor.experience}
-                      onChange={(e) => setEditingDoctor({ ...editingDoctor, experience: e.target.value })}
-                    />
-                  </div>
-                  <div className="grid gap-2">
-                    <Label htmlFor="edit-status">Status</Label>
-                    <Select
-                      value={editingDoctor.status}
-                      onValueChange={(value) => setEditingDoctor({ ...editingDoctor, status: value })}
-                    >
-                      <SelectTrigger id="edit-status">
-                        <SelectValue placeholder="Select status" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Available">Available</SelectItem>
-                        <SelectItem value="Not Available">Not Available</SelectItem>
-                        <SelectItem value="On Leave">On Leave</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              )}
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-                  Cancel
-                </Button>
-                <Button onClick={handleEditDoctor}>Save Changes</Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog> */}
+          {/* Active Filters Display */}
+          {activeFilters.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <span className="text-sm text-muted-foreground">Active filters:</span>
+              {activeFilters.map((filter, index) => (
+                <Badge key={index} variant="secondary" className="flex items-center gap-1">
+                  {filter}
+                </Badge>
+              ))}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={clearFilters}
+                className="h-6 px-2 text-xs"
+              >
+                <X className="h-3 w-3 mr-1" />
+                Clear all
+              </Button>
+            </div>
+          )}
         </CardHeader>
+        
         <CardContent>
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex w-full items-center space-x-2 sm:w-auto">
-                <Search className="h-4 w-4 text-muted-foreground" />
+          <div className="flex flex-col gap-6">
+            {/* Search and Filters - Improved spacing */}
+            <div className="flex flex-col sm:flex-row gap-3">
+              {/* Search Input */}
+              <div className="flex-1 flex items-center space-x-2">
+                <Search className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                 <Input
-                  placeholder="Search doctors..."
-                  className="h-9 w-full sm:w-[300px]"
+                  placeholder="Search by name, hospital, specialty..."
+                  className="h-9"
                   value={searchTerm}
                   onChange={(e) => {
                     setSearchTerm(e.target.value)
-                    setCurrentPage(1) // Reset to first page on search
+                    setCurrentPage(1)
                   }}
                 />
               </div>
-              <Select
-                value={specialtyFilter}
-                onValueChange={(value) => {
-                  setSpecialtyFilter(value)
-                  setCurrentPage(1) // Reset to first page on filter change
-                }}
-              >
-                <SelectTrigger className="h-9 w-full sm:w-[180px]">
-                  <SelectValue placeholder="Select specialty" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Specialties</SelectItem>
-                  {specialties.map((specialty) => (
-                    <SelectItem key={specialty} value={specialty}>
-                      {specialty}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+
+              {/* Hospital Filter - Only show if no hospitalId prop */}
+              {!hospitalId && (
+                <div className="w-full sm:w-[200px]">
+                  <Select
+                    value={hospitalFilter}
+                    onValueChange={(value) => {
+                      setHospitalFilter(value)
+                      setCurrentPage(1)
+                    }}
+                  >
+                    <SelectTrigger className="h-9 w-full">
+                      <Building2 className="h-4 w-4 mr-2 flex-shrink-0" />
+                      <SelectValue placeholder="Filter by hospital" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Hospitals</SelectItem>
+                      {hospitals.map((hospital) => (
+                        <SelectItem key={hospital.id} value={hospital.id}>
+                          {hospital.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {/* Specialty Filter - Only show if no specialty prop */}
+              {!specialty && (
+                <div className="w-full sm:w-[200px]">
+                  <Select
+                    value={specialtyFilter}
+                    onValueChange={(value) => {
+                      setSpecialtyFilter(value)
+                      setCurrentPage(1)
+                    }}
+                  >
+                    <SelectTrigger className="h-9 w-full">
+                      <Stethoscope className="h-4 w-4 mr-2 flex-shrink-0" />
+                      <SelectValue placeholder="Filter by specialty" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Specialties</SelectItem>
+                      {specialties.map((specialty) => (
+                        <SelectItem key={specialty} value={specialty}>
+                          {specialty}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
             </div>
-            <div className="rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Specialty</TableHead>
-                    <TableHead className="hidden md:table-cell">Hospital</TableHead>
-                    <TableHead className="hidden md:table-cell">Contact</TableHead>
-                    <TableHead className="hidden md:table-cell">Qualification</TableHead>
-                    <TableHead className="hidden md:table-cell">Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {currentItems.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="h-24 text-center">
-                        No doctors found.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    currentItems.map((doctor) => (
-                      <TableRow key={doctor.id}>
-                        <TableCell className="font-medium">
-                          <div className="flex items-center gap-2">
-                            <Stethoscope className="h-4 w-4 text-muted-foreground" />
-                            {doctor.name}
-                          </div>
-                        </TableCell>
-                        <TableCell>{doctor.specialty}</TableCell>
-                        <TableCell className="hidden md:table-cell">{doctor.hospital}</TableCell>
-                        <TableCell className="hidden md:table-cell">{doctor.contact}</TableCell>
-                        <TableCell className="hidden md:table-cell">
-                          {doctor.qualification || "N/A"}
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell">
-                          <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                              doctor.status === "Available"
-                                ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-100"
-                                : doctor.status === "On Leave"
-                                ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-100"
-                                : "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-100"
-                            }`}
-                          >
-                            {doctor.status}
-                          </span>
-                        </TableCell>
-                        {/* <TableCell className="text-right">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" className="h-8 w-8 p-0">
-                                <span className="sr-only">Open menu</span>
-                                <MoreHorizontal className="h-4 w-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuLabel>Actions</DropdownMenuLabel>
-                              <DropdownMenuItem onClick={() => openEditDialog(doctor)}>
-                                <Edit className="mr-2 h-4 w-4" />
-                                Edit
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                className="text-red-600"
-                                onClick={() => handleDeleteDoctor(doctor.id, doctor.name)}
-                              >
-                                <Trash className="mr-2 h-4 w-4" />
-                                Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </TableCell> */}
+
+            {/* Table */}
+            <div className="rounded-md border overflow-hidden">
+              <div className="overflow-x-auto">
+                <div className="min-w-[800px]">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="min-w-[200px]">Name</TableHead>
+                        <TableHead>Specialty</TableHead>
+                        <TableHead className="hidden md:table-cell">Hospital</TableHead>
+                        <TableHead className="hidden lg:table-cell">Contact</TableHead>
+                        <TableHead className="hidden xl:table-cell">Qualification</TableHead>
+                        <TableHead className="hidden sm:table-cell">Status</TableHead>
                       </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {currentItems.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={6} className="h-24 text-center">
+                            <div className="flex flex-col items-center justify-center py-8">
+                              <Stethoscope className="h-12 w-12 text-muted-foreground mb-3" />
+                              <p className="text-muted-foreground">No doctors found</p>
+                              <p className="text-muted-foreground text-sm mt-1">
+                                Try adjusting your search or filters
+                              </p>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        currentItems.map((doctor) => (
+                          <TableRow key={doctor.id}>
+                            <TableCell className="font-medium">
+                              <div className="flex items-center gap-2">
+                                <Stethoscope className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                                <span className="truncate">{doctor.name}</span>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant="outline" className="font-normal">
+                                {doctor.specialty}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="hidden md:table-cell">
+                              <div className="flex items-center gap-1">
+                                <Building2 className="h-3 w-3 text-muted-foreground flex-shrink-0" />
+                                <span className="truncate">{doctor.hospital}</span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="hidden lg:table-cell">
+                              {doctor.contact}
+                            </TableCell>
+                            <TableCell className="hidden xl:table-cell">
+                              {doctor.qualification || "N/A"}
+                            </TableCell>
+                            <TableCell className="hidden sm:table-cell">
+                              <span
+                                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                                  doctor.status === "Available"
+                                    ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-100"
+                                    : doctor.status === "On Leave"
+                                    ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-100"
+                                    : "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-100"
+                                }`}
+                              >
+                                {doctor.status}
+                              </span>
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
             </div>
 
             {/* Pagination */}
             {filteredDoctors.length > 0 && (
-              <div className="flex w-full items-center justify-between px-2">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 px-2 py-4">
                 <div className="text-sm text-muted-foreground">
                   Showing <strong>{indexOfFirstItem + 1}</strong> to{" "}
                   <strong>{Math.min(indexOfLastItem, filteredDoctors.length)}</strong> of{" "}
@@ -492,27 +444,44 @@ export function DoctorsList() {
                     size="sm"
                     onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
                     disabled={currentPage === 1}
+                    className="h-8 px-3"
                   >
                     Previous
                   </Button>
-                  <div className="flex items-center">
-                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                      <Button
-                        key={page}
-                        variant={currentPage === page ? "default" : "outline"}
-                        size="sm"
-                        className="h-8 w-8"
-                        onClick={() => setCurrentPage(page)}
-                      >
-                        {page}
-                      </Button>
-                    ))}
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
+                      let pageNum
+                      if (totalPages <= 5) {
+                        pageNum = i + 1
+                      } else if (currentPage <= 3) {
+                        pageNum = i + 1
+                      } else if (currentPage >= totalPages - 2) {
+                        pageNum = totalPages - 4 + i
+                      } else {
+                        pageNum = currentPage - 2 + i
+                      }
+                      
+                      if (pageNum < 1 || pageNum > totalPages) return null
+                      
+                      return (
+                        <Button
+                          key={pageNum}
+                          variant={currentPage === pageNum ? "default" : "outline"}
+                          size="sm"
+                          className="h-8 w-8"
+                          onClick={() => setCurrentPage(pageNum)}
+                        >
+                          {pageNum}
+                        </Button>
+                      )
+                    })}
                   </div>
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
                     disabled={currentPage === totalPages}
+                    className="h-8 px-3"
                   >
                     Next
                   </Button>
